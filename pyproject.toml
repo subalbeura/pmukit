@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pmukit"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream"
 readme = "README.md"
 requires-python = ">=3.10"
