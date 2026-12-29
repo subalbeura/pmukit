@@ -1,4 +1,5 @@
-"""Command line: ``pmukit serve`` runs a simulated PMU, ``pmukit listen`` prints what a PMU sends."""
+"""Command line: ``pmukit serve`` runs a simulated PMU, ``pmukit listen`` prints what a PMU sends, and
+``pmukit attack`` runs a man-in-the-middle that attacks the stream between them."""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +9,7 @@ import math
 import sys
 import time
 
+from .attacks import AttackProxy, Delay, Drop, FalseData, ReplayAttack, TimeSyncAttack
 from .frames import ConfigFrame, PhasorUnit, PMUConfig
 from .stream import DEFAULT_PORT, PDCClient, PMUServer, ThreePhaseSource
 
@@ -48,6 +50,29 @@ def listen(args) -> None:
                   f"{abs(z):12.1f} at {math.degrees(cmath.phase(z)):7.2f} deg")
 
 
+def attack(args) -> None:
+    attacks = []
+    for target, size, start, duration in args.bias or []:
+        attacks.append(FalseData(target, bias=float(size), start=float(start), duration=float(duration)))
+    for start, duration in args.replay or []:
+        attacks.append(ReplayAttack(start, duration, record=min(start, 5.0)))
+    for offset, start, duration in args.time_shift or []:
+        attacks.append(TimeSyncAttack(offset, start=start, duration=duration))
+    for seconds, start, duration in args.delay or []:
+        attacks.append(Delay(seconds, start, duration))
+    for probability, start, duration in args.drop or []:
+        attacks.append(Drop(probability, start, duration))
+    if not attacks:
+        sys.exit("pmukit attack: give at least one attack, for example --bias freq 0.5 10 5")
+    proxy = AttackProxy((args.upstream, args.upstream_port), attacks, args.host, args.port)
+    host, port = proxy.address
+    print(f"Attacking {args.upstream}:{args.upstream_port} for PDCs on {host}:{port}. Times count from now.")
+    for a in attacks:
+        print(f"  {a.name:10} from {a.start:g} s for {a.duration:g} s")
+    proxy.serve_forever()
+    print("Frames attacked:", proxy.counts)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="pmukit", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -71,6 +96,20 @@ def main(argv: list[str] | None = None) -> None:
     li.add_argument("--idcode", type=int, default=1, help="IDCODE of this PDC in its commands")
     li.add_argument("--count", type=int, help="stop after this many frames")
     li.set_defaults(func=listen)
+    at = sub.add_parser("attack", help="man-in-the-middle that attacks a PMU stream (START, DURATION in seconds)")
+    at.add_argument("upstream", help="host of the PMU to attack")
+    at.add_argument("--upstream-port", type=int, default=DEFAULT_PORT)
+    at.add_argument("--host", default="127.0.0.1")
+    at.add_argument("--port", type=int, default=4713, help="port where PDCs connect")
+    at.add_argument("--bias", nargs=4, action="append", metavar=("TARGET", "SIZE", "START", "DURATION"),
+                    help="false data: add SIZE to freq, rocof, magnitude or angle (phasor 0)")
+    at.add_argument("--replay", nargs=2, type=float, action="append", metavar=("START", "DURATION"),
+                    help="replay the data recorded just before START")
+    at.add_argument("--time-shift", nargs=3, type=float, action="append", metavar=("SECONDS", "START", "DURATION"),
+                    help="GPS spoofing: PMU clock ahead by SECONDS")
+    at.add_argument("--delay", nargs=3, type=float, action="append", metavar=("SECONDS", "START", "DURATION"))
+    at.add_argument("--drop", nargs=3, type=float, action="append", metavar=("PROBABILITY", "START", "DURATION"))
+    at.set_defaults(func=attack)
     args = ap.parse_args(argv)
     try:
         args.func(args)

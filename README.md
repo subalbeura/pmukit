@@ -1,10 +1,10 @@
 # pmukit
 
-**IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream, and simulate a PMU.**
+**IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream, simulate a PMU, and attack the stream.**
 
-`pmukit` reads and writes the frames that PMUs and PDCs exchange, and runs a simulated PMU and a PDC client over TCP. It has no dependencies, it checks every frame, and it gives you values in engineering units (complex volts and amperes, Hz, Hz/s) instead of raw integers.
+`pmukit` reads and writes the frames that PMUs and PDCs exchange, runs a simulated PMU and a PDC client over TCP, and injects cyberattacks into a live stream or a recording. It has no dependencies, it checks every frame, and it gives you values in engineering units (complex volts and amperes, Hz, Hz/s) instead of raw integers.
 
-> Status: early development (0.2.0). Frames and the TCP PMU simulator are done; attack injection comes next (see Roadmap).
+> Status: early development (0.3.0). Frames, the TCP PMU simulator and attack injection are done; detectors and a benchmark dataset come next (see Roadmap).
 
 ```python
 import cmath
@@ -63,6 +63,41 @@ with PMUServer(cfg, dip, port=4712) as pmu, PDCClient(*pmu.address) as pdc:
 - `ThreePhaseSource` makes balanced three-phase phasors whose angles turn with the frequency deviation from nominal, and reports ROCOF as the derivative of the frequency. `Replay` sends recorded frames instead.
 - `PDCClient` reads the configuration and header and yields decoded data frames.
 
+## Attacking the stream
+
+`pmukit attack` sits between a PMU and its PDCs as a man-in-the-middle. Commands and configuration pass
+through; data frames are attacked and sent on with a valid checksum, so the PDC sees nothing wrong with them.
+
+```bash
+pmukit serve --port 4712
+pmukit attack 127.0.0.1 --upstream-port 4712 --port 4713 \
+    --bias freq 0.5 10 5 --time-shift 0.0001 20 10 --replay 35 10
+pmukit listen 127.0.0.1 --port 4713     # +0.5 Hz from 10 s, angles -1.8 deg from 20 s, a replay from 35 s
+```
+
+| Attack | What it does |
+|---|---|
+| `FalseData` | bias, scaling or ramp on frequency, ROCOF, a phasor's magnitude or angle, or an analog value |
+| `ReplayAttack` | records the stream just before the attack and plays it back with fresh time stamps |
+| `TimeSyncAttack` | GPS spoofing: a clock offset or drift turns every angle by -2&pi; f<sub>nom</sub> &Delta;t and shifts the frequency, while time stamps stay on the grid |
+| `Delay` | holds frames back (live streams) |
+| `Drop` | drops frames, all or at random (denial of service, packet loss) |
+
+The same attacks label a recording frame by frame, for training and testing detectors:
+
+```python
+from pmukit import FalseData, ReplayAttack, TimeSyncAttack, inject
+
+records = inject(frames, cfg, [FalseData("magnitude", ramp=50.0, start=10, duration=5),
+                               TimeSyncAttack(offset=100e-6, start=20, duration=10),
+                               ReplayAttack(start=35, duration=10, record=5)])
+for r in records:
+    print(r.time, r.attacks, r.frame.pmus[0].freq)   # r.attacks names the attacks active on that frame
+```
+
+In Python, `AttackProxy(pmu.address, attacks, port=4713)` runs the man-in-the-middle; `proxy.counts` says how
+many frames each attack changed.
+
 ## What is supported
 
 | Frame | Encode | Decode |
@@ -99,7 +134,7 @@ pip install pmukit    # PyPI release
 
 1. **Frames**: done, except CFG-3.
 2. **PMU and PDC simulator**: done for TCP (`PMUServer`, `PDCClient`, `pmukit serve` and `listen`); UDP next.
-3. **Attack injection**: false data, replay, delay and time-synchronisation attacks on a live stream.
+3. **Attack injection**: done (`AttackProxy`, `inject`, `pmukit attack`): false data, replay, time synchronisation, delay and drop.
 4. **Detectors and a benchmark dataset** for event and attack detection.
 5. Export to pandas and Parquet.
 
