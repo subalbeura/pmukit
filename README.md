@@ -56,8 +56,7 @@ The comparison also found two problems in pyPMU 1.0.0-alpha, which `pmukit` hand
 ## Install
 
 ```bash
-pip install git+https://github.com/subalbeura/pmukit     # PyPI release will follow
-pip install -e ".[dev]" && pytest                        # development
+pip install pmukit    # PyPI release 
 ```
 
 ## Roadmap
