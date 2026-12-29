@@ -1,10 +1,10 @@
 # pmukit
 
-**IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream.**
+**IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream, and simulate a PMU.**
 
-`pmukit` reads and writes the frames that PMUs and PDCs exchange. It has no dependencies, it checks every frame, and it gives you values in engineering units (complex volts and amperes, Hz, Hz/s) instead of raw integers.
+`pmukit` reads and writes the frames that PMUs and PDCs exchange, and runs a simulated PMU and a PDC client over TCP. It has no dependencies, it checks every frame, and it gives you values in engineering units (complex volts and amperes, Hz, Hz/s) instead of raw integers.
 
-> Status: early development (0.1.0.dev0). Frames are done; the PMU simulator and attack injection come next (see Roadmap).
+> Status: early development (0.2.0). Frames and the TCP PMU simulator are done; attack injection comes next (see Roadmap).
 
 ```python
 import cmath
@@ -32,6 +32,37 @@ for chunk in iter(lambda: sock.recv(4096), b""):
             print(decode(raw, cfg).pmus[0].freq)
 ```
 
+## A PMU in one command
+
+```bash
+pmukit serve --port 4712 --rate 50 --step 5 -0.2   # PMU 7: 50 Hz, then a 0.2 Hz dip after 5 s
+pmukit listen 127.0.0.1 --port 4712 --count 400    # or point any C37.118 PDC at port 4712
+```
+
+```
+PMU 7 pmukit PMU: VA, VB, VC, IA, IB, IC, 50 frames/s
+     time (UTC)  freq (Hz)    ROCOF  first phasor
+   21:42:23.500    50.0000    0.000      132790.6 at    0.00 deg
+   21:42:23.520    50.0000    0.000      132790.6 at    0.00 deg
+```
+
+The same in Python, with any signal you can write as a function of time:
+
+```python
+from pmukit import ConfigFrame, PDCClient, PhasorUnit, PMUConfig, PMUServer, ThreePhaseSource
+
+cfg = ConfigFrame(7, [PMUConfig("Delft 380 kV", 7, ["VA", "VB", "VC", "IA"], [PhasorUnit("V")] * 3 + [PhasorUnit("I")])])
+dip = ThreePhaseSource(freq=lambda t: 50 - 0.2 * (t % 60 > 30), noise=1e-4)
+
+with PMUServer(cfg, dip, port=4712) as pmu, PDCClient(*pmu.address) as pdc:
+    for frame in pdc.frames(count=100):
+        print(frame.pmus[0].freq)
+```
+
+- `PMUServer` answers the commands a PDC sends (configuration CFG-1 and CFG-2, header, data on and off), serves several PDCs at once, and time-stamps each data frame on the multiples of 1 / DATA_RATE, as a real PMU does.
+- `ThreePhaseSource` makes balanced three-phase phasors whose angles turn with the frequency deviation from nominal, and reports ROCOF as the derivative of the frequency. `Replay` sends recorded frames instead.
+- `PDCClient` reads the configuration and header and yields decoded data frames.
+
 ## What is supported
 
 | Frame | Encode | Decode |
@@ -42,11 +73,16 @@ for chunk in iter(lambda: sock.recv(4096), b""):
 | Header | yes | yes |
 | Configuration CFG-3 | not yet | not yet |
 
+| Transport | PMU (server) | PDC (client) |
+|---|---|---|
+| TCP | yes | yes |
+| UDP | not yet | not yet |
+
 Both protocol versions: 2005 (version 1) and 2011 (version 2).
 
 ## Tested against an independent implementation
 
-The tests compare `pmukit` with [pyPMU](https://github.com/iicsys/pypmu): for integer formats both produce **identical bytes**, and float frames from pyPMU decode to the same values.
+The tests compare `pmukit` with [pyPMU](https://github.com/iicsys/pypmu): for integer formats both produce **identical bytes**, float frames from pyPMU decode to the same values, and pyPMU's PDC client reads a `pmukit` PMU server over TCP.
 
 The pyPMU release on PyPI (1.0.0-alpha) and its `master` branch still contain two known issues, which `pmukit` handles according to the standard. Both are fixed on pyPMU's `bugfix-v1.0.1` branch:
 
@@ -62,7 +98,7 @@ pip install pmukit    # PyPI release
 ## Roadmap
 
 1. **Frames**: done, except CFG-3.
-2. **PMU and PDC simulator**: stream synthetic or recorded phasors over TCP and UDP.
+2. **PMU and PDC simulator**: done for TCP (`PMUServer`, `PDCClient`, `pmukit serve` and `listen`); UDP next.
 3. **Attack injection**: false data, replay, delay and time-synchronisation attacks on a live stream.
 4. **Detectors and a benchmark dataset** for event and attack detection.
 5. Export to pandas and Parquet.

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pmukit"
-version = "0.1.0"
-description = "IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream"
+version = "0.2.0"
+description = "IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream, simulate a PMU"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -13,6 +13,13 @@ authors = [{ name = "Subal Beura" }]
 keywords = ["synchrophasor", "PMU", "IEEE C37.118", "WAMS", "power systems"]
 classifiers = ["Programming Language :: Python :: 3", "Topic :: Scientific/Engineering", "Intended Audience :: Science/Research"]
 dependencies = []
+
+[project.scripts]
+pmukit = "pmukit.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/subalbeura/pmukit"
+Issues = "https://github.com/subalbeura/pmukit/issues"
 
 [project.optional-dependencies]
 dev = ["pytest", "synchrophasor"]

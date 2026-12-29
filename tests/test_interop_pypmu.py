@@ -66,3 +66,23 @@ def test_float_phasors_decoded_by_value():
     ours = DataFrame(7, [back], Time(SOC, FRAC), version=1)
     parsed = pyframe.CommonFrame.convert2frame(encode(ours, ours_cfg), theirs_cfg)
     assert parsed.get_freq() == 12 and parsed.get_digital() == [0b1010]
+
+
+def test_pypmu_pdc_reads_pmukit_server():
+    """pyPMU's PDC client talks to a pmukit PMUServer (integer FREQ: see the README on pyPMU's float FREQ)."""
+    from synchrophasor.pdc import Pdc
+
+    from pmukit import PhasorUnit, PMUConfig, PMUServer, ThreePhaseSource
+
+    cfg = ConfigFrame(7, [PMUConfig("Delft", 7, ["VA"], [PhasorUnit("V")], freq_float=False)], 50)
+    with PMUServer(cfg, ThreePhaseSource(voltage=230e3, freq=49.95), port=0) as pmu:
+        pdc = Pdc(pdc_id=7, pmu_ip=pmu.address[0], pmu_port=pmu.address[1])
+        pdc.run()
+        assert "pmukit simulated PMU" in str(pdc.get_header().get_header())
+        assert pdc.get_config().get_station_name().strip() == "Delft"
+        pdc.start()
+        m = pdc.get().get_measurements()["measurements"][0]
+        pdc.stop()
+        pdc.quit()
+    assert m["frequency"] == pytest.approx(49.95)
+    assert m["phasors"][0][0] == pytest.approx(230e3, rel=1e-6)
