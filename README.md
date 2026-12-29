@@ -48,10 +48,10 @@ Both protocol versions: 2005 (version 1) and 2011 (version 2).
 
 The tests compare `pmukit` with [pyPMU](https://github.com/iicsys/pypmu): for integer formats both produce **identical bytes**, and float frames from pyPMU decode to the same values.
 
-The comparison also found two problems in pyPMU 1.0.0-alpha, which `pmukit` handles according to the standard:
+The pyPMU release on PyPI (1.0.0-alpha) and its `master` branch still contain two known issues, which `pmukit` handles according to the standard. Both are fixed on pyPMU's `bugfix-v1.0.1` branch:
 
-- In floating-point format, FREQ is the actual frequency in Hz. pyPMU accepts only values between -32.767 and 32.767, so it cannot read a float frame that reports, for example, 50.01 Hz.
-- The fraction of a second has 24 bits. pyPMU keeps 23, so with a time base above 2^23 the fraction is wrong (9,000,000 is read back as 611,392).
+- In floating-point format, FREQ is the actual frequency in Hz. The release accepts only values between -32.767 and 32.767, so it cannot read a float frame that reports, for example, 50.01 Hz ([pyPMU #29](https://github.com/iicsys/pypmu/issues/29), [#4](https://github.com/iicsys/pypmu/issues/4)).
+- The fraction of a second has 24 bits. The release keeps 23, so with a time base above 2^23 the fraction is wrong: 9,000,000 is read back as 611,392 ([pyPMU #10](https://github.com/iicsys/pypmu/issues/10)).
 
 ## Install
 
