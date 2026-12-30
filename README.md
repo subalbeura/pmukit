@@ -1,10 +1,10 @@
 # pmukit
 
-**IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream, simulate a PMU, and attack the stream.**
+**IEEE C37.118.2 synchrophasor frames in Python: parse, build, stream, simulate a PMU, attack the stream, and detect the attacks.**
 
 `pmukit` reads and writes the frames that PMUs and PDCs exchange, runs a simulated PMU and a PDC client over TCP, and injects cyberattacks into a live stream or a recording. It has no dependencies, it checks every frame, and it gives you values in engineering units (complex volts and amperes, Hz, Hz/s) instead of raw integers.
 
-> Status: early development (0.3.0). Frames, the TCP PMU simulator and attack injection are done; detectors and a benchmark dataset come next (see Roadmap).
+> Status: early development (0.4.0). Frames, the TCP PMU simulator, attack injection and Kalman and H∞ detectors are done (see Roadmap).
 
 ```python
 import cmath
@@ -98,6 +98,56 @@ for r in records:
 In Python, `AttackProxy(pmu.address, attacks, port=4713)` runs the man-in-the-middle; `proxy.counts` says how
 many frames each attack changed.
 
+## Detecting attacks: Kalman and H∞ filters
+
+`pmukit.detect` tracks one PMU with a four-state model (phase angle against nominal, frequency deviation,
+ROCOF, magnitude) and checks every frame against it. A PMU reports angle, frequency and ROCOF separately, so
+an attack that changes one without the others breaks the model and the residuals grow.
+
+```bash
+pip install "pmukit[detect]"     # adds NumPy
+```
+
+```python
+from pmukit.detect import HInfDetector, KalmanDetector
+
+det = KalmanDetector(cfg, meas_std=(7e-4, 5e-4, 1e-3, 7e-4))   # angle rad, freq Hz, ROCOF Hz/s, magnitude rel.
+det.calibrate(clean_frames, false_alarm=0.01)                   # threshold from attack-free data
+for frame in frames:                                            # live (PDCClient.frames) or recorded
+    if det.update(frame).alarm:
+        print("attack?", frame.time.seconds(cfg.time_base))
+```
+
+- `KalmanDetector` scores each frame by its normalised innovation squared (NIS).
+- `HInfDetector` is the a-priori discrete H∞ filter (Simon, *Optimal State Estimation*, 2006, §11.3), which
+  bounds the worst-case error gain with no assumption on the noise statistics. Its bound γ defaults to 1.2 times
+  the smallest for which the filter stays valid and stable. It scores frames by residual energy.
+- Both average the score over 10 frames; a missing frame (`None`) is predicted over.
+
+### How noise affects detection
+
+[`benchmarks/detection_vs_noise.py`](benchmarks/detection_vs_noise.py) runs both detectors on six attacks at
+five noise levels, from 0.01 % to the 1 % TVE allowed by IEEE C37.118.1 (frequency noise up to 0.005 Hz,
+ROCOF noise up to 0.01 Hz/s). Each cell has 20 runs of 40 s with the attack from 20 s to 35 s, and each
+threshold flags 1 % of attack-free frames.
+
+![Detection against noise](docs/detection_vs_noise.png)
+
+- **Frequency bias** (+0.05 Hz) breaks the angle-frequency link for as long as it lasts: both filters flag all
+  attacked frames at every noise level.
+- **Magnitude bias, clock offset (GPS spoofing) and replay** are steps: both filters catch them at onset
+  (20 of 20 runs within 1 s, up to 0.5 % TVE), then absorb the new level, so only a few of the attacked frames
+  are flagged. At 1 % TVE the Kalman detector still catches 20 of 20 clock offsets and magnitude biases, the H∞
+  detector 5 of 20.
+- **An angle ramp** of 1°/s is caught in every run up to 0.1 % TVE; at 0.5 % the Kalman detector catches 7 of 20
+  and the H∞ detector none.
+- **A slow clock drift** (1 µs/s) shifts angle and frequency consistently, so it fits the model and neither
+  filter sees it. Catching it needs a second time source or a comparison between PMUs.
+
+The H∞ filter, tuned close to its bound, follows the measurements more closely than the Kalman filter, so it
+flags fewer of the frames after a step; a larger γ makes it less aggressive (not benchmarked here). All numbers are in
+[`benchmarks/detection_results.csv`](benchmarks/detection_results.csv).
+
 ## What is supported
 
 | Frame | Encode | Decode |
@@ -135,7 +185,7 @@ pip install pmukit    # PyPI release
 1. **Frames**: done, except CFG-3.
 2. **PMU and PDC simulator**: done for TCP (`PMUServer`, `PDCClient`, `pmukit serve` and `listen`); UDP next.
 3. **Attack injection**: done (`AttackProxy`, `inject`, `pmukit attack`): false data, replay, time synchronisation, delay and drop.
-4. **Detectors and a benchmark dataset** for event and attack detection.
+4. **Detectors**: done for model-based detection (`KalmanDetector`, `HInfDetector`) with a noise benchmark. Next: a timing and gap check for delay and drop attacks, and multi-PMU detectors for clock drift.
 5. Export to pandas and Parquet.
 
 ## Licence

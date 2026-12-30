@@ -5,7 +5,7 @@ from .frames import (AnalogUnit, Command, CommandFrame, ConfigFrame, DataFrame, 
                      HeaderFrame, PhasorUnit, PMUConfig, PMUData, Time, decode, encode, peek)
 from .stream import PDCClient, PMUServer, Replay, ThreePhaseSource
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = ["AnalogUnit", "AttackProxy", "Delay", "Drop", "FalseData", "ReplayAttack", "TimeSyncAttack", "inject",
            "Command", "CommandFrame", "ConfigFrame", "DataFrame", "FrameBuffer", "FrameError",
            "FrameType", "HeaderFrame", "PDCClient", "PhasorUnit", "PMUConfig", "PMUData", "PMUServer", "Replay",
